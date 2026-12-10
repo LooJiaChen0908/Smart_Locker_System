@@ -1,7 +1,35 @@
 <?php
 
+use App\Http\Controllers\AuthController;
+use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\NotificationController;
+use App\Http\Controllers\OtpController;
+use App\Http\Controllers\ParcelController;
 use Illuminate\Support\Facades\Route;
 
-Route::get('/', function () {
-    return view('welcome');
+Route::view('/', 'portal', ['page' => 'home'])->name('home');
+
+Route::controller(OtpController::class)->prefix('verify')->group(function () {
+    Route::get('/', 'show')->name('otp.show');
+    Route::post('/', 'verify')->middleware('throttle:otp.verify')->name('otp.verify');
+    Route::post('/resend', 'resend')->middleware('throttle:otp.resend')->name('otp.resend');
+    Route::get('/success', 'success')->name('otp.success');
+});
+
+Route::middleware('guest')->group(function () {
+    Route::get('/login', [AuthController::class, 'create'])->name('login');
+    Route::post('/login', [AuthController::class, 'store'])->middleware('throttle:login');
+});
+
+Route::middleware('auth')->group(function () {
+    Route::post('/logout', [AuthController::class, 'destroy'])->name('logout');
+    Route::get('/admin', DashboardController::class)->middleware('role:admin,security_admin')->name('dashboard');
+});
+
+Route::prefix('admin')->middleware(['auth', 'role:admin'])->group(function () {
+    Route::resource('parcels', ParcelController::class)->except('destroy');
+    Route::post('parcels/{parcel}/ready', [ParcelController::class, 'ready'])->name('parcels.ready');
+    Route::post('parcels/{parcel}/cancel', [ParcelController::class, 'cancel'])->name('parcels.cancel');
+    Route::get('parcels/{parcel}/notifications', [NotificationController::class, 'index'])->name('parcels.notifications');
+    Route::get('notifications', [NotificationController::class, 'index'])->name('notifications.index');
 });
