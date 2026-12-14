@@ -39,14 +39,18 @@ class OtpService
         $digest = $this->digest($parcel->id, $challenge, $code);
 
         $this->invalidateForLockedParcel($parcel);
+
         $otp = new ParcelOtp;
+
         $otp->forceFill([
             'challenge_id' => $challenge,
             'otp_hash' => $digest,
             'attempts' => 0,
             'max_attempts' => self::MAX_ATTEMPTS,
+            'created_at' => $now,
             'expires_at' => $now->copy()->addMinutes(self::LIFETIME_MINUTES),
         ]);
+
         $parcel->otps()->save($otp);
 
         $this->notifications->queueAfterCommit($parcel, $type, $otp, $code);
@@ -54,7 +58,10 @@ class OtpService
 
     public function invalidateForLockedParcel(Parcel $parcel): void
     {
-        $parcel->otps()->whereNull('used_at')->whereNull('invalidated_at')->update(['invalidated_at' => now()]);
+        $parcel->otps()
+            ->whereNull('used_at')
+            ->whereNull('invalidated_at')
+            ->update(['invalidated_at' => now()]);
     }
 
     public function verify(string $reference, #[SensitiveParameter] string $code): bool
@@ -83,7 +90,13 @@ class OtpService
         $otp = $parcel->otps()->latest('id')->lockForUpdate()->first();
         $now = now();
 
-        if (! $otp || $otp->used_at || $otp->invalidated_at || $otp->expires_at->lte($now) || $otp->attempts >= $otp->max_attempts) {
+        if (
+            ! $otp ||
+            $otp->used_at ||
+            $otp->invalidated_at ||
+            $otp->expires_at->lte($now) ||
+            $otp->attempts >= $otp->max_attempts
+        ) {
             return false;
         }
 
@@ -113,7 +126,12 @@ class OtpService
             $now = now();
             $latest = $parcel->otps()->latest('id')->lockForUpdate()->first();
 
-            if ($latest && $latest->created_at->gt($now->copy()->subSeconds(self::RESEND_COOLDOWN_SECONDS))) {
+            if (
+                $latest &&
+                $latest->created_at->gt(
+                    $now->copy()->subSeconds(self::RESEND_COOLDOWN_SECONDS)
+                )
+            ) {
                 return;
             }
 
@@ -137,14 +155,21 @@ class OtpService
             ->first();
     }
 
-    private function digest(int $parcelId, string $challenge, #[SensitiveParameter] string $code): string
-    {
+    private function digest(
+        int $parcelId,
+        string $challenge,
+        #[SensitiveParameter] string $code
+    ): string {
         $secret = config('portal.otp_secret');
 
         if (! is_string($secret) || ! preg_match('/\A[0-9a-fA-F]{64}\z/', $secret)) {
             throw new LogicException('Configure PARCEL_OTP_SECRET as 64 hexadecimal characters.');
         }
 
-        return hash_hmac('sha256', $parcelId.'|'.$challenge.'|'.$code, hex2bin($secret));
+        return hash_hmac(
+            'sha256',
+            $parcelId.'|'.$challenge.'|'.$code,
+            hex2bin($secret)
+        );
     }
 }
