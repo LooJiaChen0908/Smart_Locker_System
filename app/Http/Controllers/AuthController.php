@@ -19,13 +19,28 @@ class AuthController extends Controller
     public function store(LoginRequest $request): RedirectResponse
     {
         $credentials = $request->validated();
-        $credentials['role'] = ['admin', 'security_admin'];
 
         if (! Auth::attempt($credentials)) {
-            throw ValidationException::withMessages(['email' => __('auth.failed')]);
+            throw ValidationException::withMessages([
+                'email' => __('auth.failed'),
+            ]);
+        }
+
+        $user = Auth::user();
+
+        if (! in_array($user->role, ['admin', 'security_admin', 'customer'], true)) {
+            Auth::logout();
+
+            throw ValidationException::withMessages([
+                'email' => __('auth.failed'),
+            ]);
         }
 
         $request->session()->regenerate();
+
+        if ($user->role === 'customer') {
+            return redirect()->route('customer.dashboard');
+        }
 
         return redirect()->route('dashboard');
     }
@@ -33,6 +48,7 @@ class AuthController extends Controller
     public function destroy(Request $request): RedirectResponse
     {
         Auth::logout();
+
         $request->session()->invalidate();
         $request->session()->regenerateToken();
 
