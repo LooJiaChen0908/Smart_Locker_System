@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Http\Requests\ResendOtpRequest;
 use App\Http\Requests\VerifyOtpRequest;
 use App\Services\OtpService;
+use App\Services\PickupService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -12,7 +13,10 @@ use Illuminate\View\View;
 
 class OtpController extends Controller
 {
-    public function __construct(private OtpService $otps) {}
+    public function __construct(
+        private OtpService $otps,
+        private PickupService $pickups,
+    ) {}
 
     public function show(): View
     {
@@ -21,11 +25,18 @@ class OtpController extends Controller
 
     public function verify(VerifyOtpRequest $request): JsonResponse
     {
-        if (! $this->otps->verify($request->validated('pickup_reference'), $request->validated('otp'))) {
+        $confirmation = $this->pickups->completePickup(
+            $request->validated('pickup_reference'),
+            $request->validated('otp'),
+            $request->ip(),
+        );
+
+        if ($confirmation === null) {
             return response()->json(['message' => 'We could not verify those pickup details. Check the reference and code, or request a new code.'], 422);
         }
 
         $request->session()->flash('pickup_verified', true);
+        $request->session()->flash('pickup_confirmation', $confirmation);
 
         return response()->json(['redirect' => route('otp.success')]);
     }
@@ -39,8 +50,15 @@ class OtpController extends Controller
 
     public function success(Request $request): View|RedirectResponse
     {
-        return $request->session()->pull('pickup_verified')
-            ? view('portal', ['page' => 'verified'])
-            : redirect()->route('otp.show');
+        if (! $request->session()->pull('pickup_verified')) {
+            return redirect()->route('otp.show');
+        }
+
+        return view('portal', [
+            'page' => 'verified',
+            'data' => [
+                'confirmation' => $request->session()->pull('pickup_confirmation', []),
+            ],
+        ]);
     }
 }

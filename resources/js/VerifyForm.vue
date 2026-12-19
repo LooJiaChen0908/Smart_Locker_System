@@ -91,7 +91,7 @@ async function submit(action) {
         </label>
         <p v-if="error" role="alert" class="notice error">{{ error }}</p>
         <p v-if="notice" role="status" class="notice">{{ notice }}</p>
-        <button class="button primary" type="submit" :disabled="Boolean(busy)">{{ busy === 'verify' ? 'Verifying…' : 'Verify code' }}</button>
+        <button class="button primary" type="submit" :disabled="Boolean(busy)">{{ busy === 'verify' ? 'Confirming pickup…' : 'Verify & release locker' }}</button>
         <button class="button secondary" type="button" :disabled="Boolean(busy) || seconds > 0" @click="submit('resend')">
             {{ busy === 'resend' ? 'Requesting…' : seconds > 0 ? 'Resend available in ' + seconds + 's' : 'Resend code' }}
         </button>

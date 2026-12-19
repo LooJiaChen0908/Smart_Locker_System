@@ -12,10 +12,14 @@ const admin = page === 'reserved' || [
     'parcels',
     'parcel-form',
     'parcel',
+    'lockers',
     'notifications'
 ].includes(page);
 
 const parcel = data.parcel;
+const assignment = data.assignment ?? null;
+const availableLockers = data.availableLockers ?? [];
+const pickupConfirmation = data.confirmation ?? {};
 const drawer = ref(false);
 const saving = ref(false);
 const dialog = ref(null);
@@ -32,10 +36,23 @@ const labels = {
     cancelled: 'Cancelled',
 };
 
+const lockerLabels = {
+    available: 'Available',
+    occupied: 'Occupied',
+    maintenance: 'Maintenance',
+};
+
+const sizeLabels = {
+    small: 'Small',
+    medium: 'Medium',
+    large: 'Large',
+};
+
 const titles = {
     dashboard: 'Dashboard',
     parcels: 'Parcels',
     parcel: 'Parcel details',
+    lockers: 'Virtual lockers',
     notifications: 'Notification history',
     reserved: 'Security administrator',
     'parcel-form': parcel ? 'Edit parcel' : 'Register parcel',
@@ -157,12 +174,46 @@ async function confirm(action) {
                 />
             </section>
 
-            <!-- Verification Success -->
+            <!-- Verification & Pickup Confirmation -->
             <section v-if="page === 'verified'" class="card public-card">
                 <div class="success-mark" aria-hidden="true">✓</div>
-                <h1>Pickup code verified</h1>
-                <p class="muted">Your verification code has been accepted.</p>
-                <a class="button primary" :href="base + '/'">Return home</a>
+                <h1>Pickup confirmed</h1>
+                <p class="muted">
+                    {{ pickupConfirmation.locker_code
+                        ? 'Your verification code was accepted and your locker has been released.'
+                        : 'Your verification code was accepted and your parcel has been marked as collected.'
+                    }}
+                </p>
+
+                <dl v-if="pickupConfirmation.locker_code || pickupConfirmation.tracking_number" class="details confirmation-details">
+                    <div v-if="pickupConfirmation.locker_code">
+                        <dt>Released locker</dt>
+                        <dd class="locker-code-highlight">{{ pickupConfirmation.locker_code }}</dd>
+                    </div>
+
+                    <div v-if="pickupConfirmation.locker_location">
+                        <dt>Locker location</dt>
+                        <dd>{{ pickupConfirmation.locker_location }}</dd>
+                    </div>
+
+                    <div v-if="pickupConfirmation.tracking_number">
+                        <dt>Tracking number</dt>
+                        <dd>{{ pickupConfirmation.tracking_number }}</dd>
+                    </div>
+
+                    <div v-if="pickupConfirmation.collected_at">
+                        <dt>Collected at</dt>
+                        <dd>{{ formatDate(pickupConfirmation.collected_at) }}</dd>
+                    </div>
+                </dl>
+
+                <p v-if="pickupConfirmation.locker_code" class="notice">
+                    Locker {{ pickupConfirmation.locker_code }} is now unlocked. Collect your parcel and close the door firmly.
+                </p>
+
+                <div class="actions" style="margin-top: 1.25rem;">
+                    <a class="button primary" :href="base + '/'">Return home</a>
+                </div>
             </section>
 
             <!-- Customer Dashboard -->
@@ -176,11 +227,11 @@ async function confirm(action) {
                     Welcome, {{ user.name }}. Here are your parcels.
                 </p>
 
-                <div v-if="data.parcels && data.parcels.length">
+                <div v-if="data.parcels && data.parcels.length" class="form-stack">
                     <article
                         v-for="item in data.parcels"
                         :key="item.id"
-                        class="card records"
+                        class="card records customer-parcel-card"
                     >
                         <h2>{{ item.tracking_number }}</h2>
 
@@ -199,9 +250,21 @@ async function confirm(action) {
                             </span>
                         </p>
 
+                        <p v-if="item.status === 'ready_for_pickup' && item.locker_code">
+                            <strong>Locker:</strong>
+                            <span class="reference">{{ item.locker_code }}</span>
+                            <span v-if="item.locker_location" class="muted"> — {{ item.locker_location }}</span>
+                        </p>
+
                         <p>
                             <strong>Registered:</strong>
                             {{ formatDate(item.created_at) }}
+                        </p>
+
+                        <p v-if="item.status === 'ready_for_pickup'">
+                            <a class="text-link" :href="base + '/verify'">
+                                Verify code &amp; collect parcel →
+                            </a>
                         </p>
                     </article>
                 </div>
@@ -261,6 +324,13 @@ async function confirm(action) {
                         :aria-current="['parcels', 'parcel', 'parcel-form'].includes(page) ? 'page' : undefined"
                     >
                         Parcels
+                    </a>
+
+                    <a
+                        :href="base + '/admin/lockers'"
+                        :aria-current="page === 'lockers' ? 'page' : undefined"
+                    >
+                        Lockers
                     </a>
 
                     <a
@@ -525,6 +595,16 @@ async function confirm(action) {
                     </div>
 
                     <div class="wide">
+                        <dt>Assigned locker</dt>
+                        <dd v-if="assignment && assignment.locker">
+                            <span class="reference">{{ assignment.locker.code }}</span>
+                            ({{ sizeLabels[assignment.locker.size] ?? assignment.locker.size }}, {{ assignment.locker.location }})
+                            — <span class="status" :data-status="assignment.locker.status">{{ lockerLabels[assignment.locker.status] ?? assignment.locker.status }}</span>
+                        </dd>
+                        <dd v-else class="muted">Not assigned</dd>
+                    </div>
+
+                    <div class="wide">
                         <dt>Pickup reference</dt>
                         <dd class="reference">{{ parcel.pickup_reference }}</dd>
                     </div>
@@ -536,6 +616,44 @@ async function confirm(action) {
                         </dd>
                     </div>
                 </dl>
+
+                <p v-if="errors.locker_id" role="alert" class="notice error" style="margin-bottom: 1rem;">
+                    {{ errors.locker_id[0] }}
+                </p>
+
+                <form
+                    v-if="['pending', 'ready_for_pickup'].includes(parcel.status) && !assignment"
+                    method="post"
+                    :action="parcelUrl + '/assign-locker'"
+                    class="inline-assign"
+                    @formdata="saving = true"
+                >
+                    <input type="hidden" name="_token" :value="csrf">
+
+                    <label>
+                        Assign available virtual locker
+                        <select name="locker_id" required :disabled="!availableLockers.length">
+                            <option value="">
+                                {{ availableLockers.length ? 'Select a locker…' : 'No available lockers' }}
+                            </option>
+                            <option
+                                v-for="locker in availableLockers"
+                                :key="locker.id"
+                                :value="locker.id"
+                                :selected="String(old.locker_id ?? '') === String(locker.id)"
+                            >
+                                {{ locker.code }} — {{ sizeLabels[locker.size] ?? locker.size }} ({{ locker.location }})
+                            </option>
+                        </select>
+                    </label>
+
+                    <button
+                        class="button secondary"
+                        :disabled="saving || !availableLockers.length"
+                    >
+                        Assign locker
+                    </button>
+                </form>
 
                 <div class="actions">
                     <button
@@ -577,42 +695,266 @@ async function confirm(action) {
 
                     <p class="muted">
                         {{ confirmation === 'ready'
-                            ? 'The recipient will receive pickup instructions and a verification code.'
-                            : 'Any active verification code will be invalidated.'
+                            ? assignment?.locker
+                                ? 'Locker ' + assignment.locker.code + ' is assigned. The recipient will receive pickup instructions and a verification code.'
+                                : 'An available virtual locker will be assigned automatically (or select one below), and the recipient will receive pickup instructions and a verification code.'
+                            : assignment?.locker
+                                ? 'Any active verification code will be invalidated and locker ' + assignment.locker.code + ' will be released back to available.'
+                                : 'Any active verification code will be invalidated.'
                         }}
                     </p>
 
                     <form
-                        class="actions"
+                        class="form-stack"
                         method="post"
                         :action="parcelUrl + '/' + confirmation"
                         @formdata="saving = true"
                     >
                         <input type="hidden" name="_token" :value="csrf">
 
-                        <button
-                            type="button"
-                            class="button secondary"
-                            autofocus
-                            @click="dialog.close()"
-                        >
-                            Go back
-                        </button>
+                        <label v-if="confirmation === 'ready' && !assignment && availableLockers.length">
+                            Virtual locker (optional)
+                            <select name="locker_id">
+                                <option value="">Auto-assign next available locker</option>
+                                <option
+                                    v-for="locker in availableLockers"
+                                    :key="locker.id"
+                                    :value="locker.id"
+                                >
+                                    {{ locker.code }} — {{ sizeLabels[locker.size] ?? locker.size }} ({{ locker.location }})
+                                </option>
+                            </select>
+                        </label>
 
-                        <button
-                            :class="['button', confirmation === 'ready' ? 'primary' : 'danger']"
-                            :disabled="saving"
-                        >
-                            {{ saving
-                                ? 'Saving…'
-                                : confirmation === 'ready'
-                                    ? 'Mark ready'
-                                    : 'Cancel parcel'
-                            }}
-                        </button>
+                        <div class="actions">
+                            <button
+                                type="button"
+                                class="button secondary"
+                                autofocus
+                                @click="dialog.close()"
+                            >
+                                Go back
+                            </button>
+
+                            <button
+                                :class="['button', confirmation === 'ready' ? 'primary' : 'danger']"
+                                :disabled="saving"
+                            >
+                                {{ saving
+                                    ? 'Saving…'
+                                    : confirmation === 'ready'
+                                        ? 'Mark ready'
+                                        : 'Cancel parcel'
+                                }}
+                            </button>
+                        </div>
                     </form>
                 </dialog>
             </section>
+
+            <!-- Virtual Lockers Management -->
+            <template v-if="page === 'lockers'">
+                <div class="metrics">
+                    <div class="card metric">
+                        <span>Total lockers</span>
+                        <strong>{{ data.total }}</strong>
+                    </div>
+
+                    <div
+                        v-for="(label, key) in lockerLabels"
+                        :key="key"
+                        class="card metric"
+                    >
+                        <span>{{ label }}</span>
+                        <strong>{{ data.counts[key] ?? 0 }}</strong>
+                    </div>
+                </div>
+
+                <p v-if="errors.status" role="alert" class="notice error">
+                    {{ errors.status[0] }}
+                </p>
+
+                <section class="card form-card">
+                    <h2 style="margin-bottom: 1rem;">Add virtual locker</h2>
+
+                    <form
+                        class="locker-grid-form"
+                        method="post"
+                        :action="base + '/admin/lockers'"
+                        @formdata="saving = true"
+                    >
+                        <input type="hidden" name="_token" :value="csrf">
+
+                        <label>
+                            Locker code
+                            <input
+                                name="code"
+                                :value="old.code ?? ''"
+                                maxlength="32"
+                                placeholder="e.g. L-D01"
+                                required
+                                :aria-invalid="errors.code ? 'true' : undefined"
+                            >
+                            <small v-if="errors.code" class="field-error">
+                                {{ errors.code[0] }}
+                            </small>
+                        </label>
+
+                        <label>
+                            Location
+                            <input
+                                name="location"
+                                :value="old.location ?? ''"
+                                maxlength="100"
+                                placeholder="e.g. Lobby North - Zone A"
+                                required
+                                :aria-invalid="errors.location ? 'true' : undefined"
+                            >
+                            <small v-if="errors.location" class="field-error">
+                                {{ errors.location[0] }}
+                            </small>
+                        </label>
+
+                        <label>
+                            Size
+                            <select name="size" :value="old.size ?? 'medium'" required>
+                                <option
+                                    v-for="(label, key) in sizeLabels"
+                                    :key="key"
+                                    :value="key"
+                                >
+                                    {{ label }}
+                                </option>
+                            </select>
+                            <small v-if="errors.size" class="field-error">
+                                {{ errors.size[0] }}
+                            </small>
+                        </label>
+
+                        <label>
+                            Notes (optional)
+                            <input
+                                name="notes"
+                                :value="old.notes ?? ''"
+                                maxlength="255"
+                                placeholder="Optional bay note"
+                            >
+                            <small v-if="errors.notes" class="field-error">
+                                {{ errors.notes[0] }}
+                            </small>
+                        </label>
+
+                        <div class="actions">
+                            <button class="button primary" :disabled="saving">
+                                {{ saving ? 'Creating…' : 'Create locker' }}
+                            </button>
+                        </div>
+                    </form>
+                </section>
+
+                <section class="card records">
+                    <form
+                        method="get"
+                        :action="base + '/admin/lockers'"
+                        class="toolbar"
+                    >
+                        <label>
+                            Search lockers
+                            <input
+                                name="q"
+                                :value="data.search"
+                                maxlength="100"
+                                placeholder="Locker code or location"
+                            >
+                        </label>
+
+                        <label>
+                            Status
+                            <select name="status" :value="data.status">
+                                <option value="">All statuses</option>
+                                <option
+                                    v-for="(label, key) in lockerLabels"
+                                    :key="key"
+                                    :value="key"
+                                >
+                                    {{ label }}
+                                </option>
+                            </select>
+                        </label>
+
+                        <button class="button secondary">Apply filters</button>
+                    </form>
+
+                    <div v-if="!data.lockers.length" class="empty">
+                        No virtual lockers found.
+                    </div>
+
+                    <div v-else class="table-wrap">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th scope="col">Code</th>
+                                    <th scope="col">Size</th>
+                                    <th scope="col">Location</th>
+                                    <th scope="col">Status</th>
+                                    <th scope="col">Assigned parcel</th>
+                                    <th scope="col">Action</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr v-for="locker in data.lockers" :key="locker.id">
+                                    <td class="reference nowrap">{{ locker.code }}</td>
+                                    <td class="nowrap">{{ sizeLabels[locker.size] ?? locker.size }}</td>
+                                    <td>
+                                        {{ locker.location }}
+                                        <small v-if="locker.notes" class="muted" style="display: block;">
+                                            {{ locker.notes }}
+                                        </small>
+                                    </td>
+                                    <td>
+                                        <span class="status" :data-status="locker.status">
+                                            {{ lockerLabels[locker.status] ?? locker.status }}
+                                        </span>
+                                    </td>
+                                    <td>
+                                        <template v-if="locker.active_assignment && locker.active_assignment.parcel">
+                                            <a
+                                                class="text-link"
+                                                :href="base + '/admin/parcels/' + locker.active_assignment.parcel.id"
+                                            >
+                                                {{ locker.active_assignment.parcel.tracking_number }}
+                                            </a>
+                                            <small class="muted" style="display: block;">
+                                                {{ locker.active_assignment.parcel.recipient_name }}
+                                            </small>
+                                        </template>
+                                        <span v-else class="muted">—</span>
+                                    </td>
+                                    <td class="nowrap">
+                                        <form
+                                            v-if="locker.status !== 'occupied'"
+                                            method="post"
+                                            :action="base + '/admin/lockers/' + locker.id + '/status'"
+                                        >
+                                            <input type="hidden" name="_token" :value="csrf">
+                                            <input type="hidden" name="_method" value="PATCH">
+                                            <input
+                                                type="hidden"
+                                                name="status"
+                                                :value="locker.status === 'available' ? 'maintenance' : 'available'"
+                                            >
+                                            <button class="button secondary">
+                                                {{ locker.status === 'available' ? 'Set maintenance' : 'Set available' }}
+                                            </button>
+                                        </form>
+                                        <span v-else class="muted">In use by parcel</span>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </section>
+            </template>
 
             <!-- Notification History -->
             <section v-if="page === 'notifications'" class="card records">

@@ -1,14 +1,16 @@
 <?php
 
 use App\Http\Controllers\AuthController;
-use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\Customer\CustomerDashboardController;
+use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\LockerController;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\OtpController;
 use App\Http\Controllers\ParcelController;
 use Illuminate\Support\Facades\Route;
 
 Route::view('/', 'portal', ['page' => 'home'])->name('home');
+Route::redirect('/pickup', '/verify')->name('pickup.redirect');
 
 Route::controller(OtpController::class)->prefix('verify')->group(function () {
     Route::get('/', 'show')->name('otp.show');
@@ -42,6 +44,18 @@ Route::prefix('admin')->middleware(['auth', 'role:admin'])->group(function () {
 
     Route::post('parcels/{parcel}/cancel', [ParcelController::class, 'cancel'])
         ->name('parcels.cancel');
+
+    Route::post('parcels/{parcel}/assign-locker', [LockerController::class, 'assign'])
+        ->name('parcels.assign-locker');
+
+    Route::get('lockers', [LockerController::class, 'index'])
+        ->name('lockers.index');
+
+    Route::post('lockers', [LockerController::class, 'store'])
+        ->name('lockers.store');
+
+    Route::patch('lockers/{locker}/status', [LockerController::class, 'updateStatus'])
+        ->name('lockers.status');
 
     Route::get('parcels/{parcel}/notifications', [NotificationController::class, 'index'])
         ->name('parcels.notifications');

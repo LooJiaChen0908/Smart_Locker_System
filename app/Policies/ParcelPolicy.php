@@ -36,4 +36,9 @@ class ParcelPolicy
     {
         return $this->view($user, $parcel) && $parcel->status === Parcel::PENDING;
     }
+
+    public function assignLocker(User $user, Parcel $parcel): bool
+    {
+        return $this->view($user, $parcel) && $parcel->isEditable();
+    }
 }
