@@ -2,8 +2,9 @@
 import { computed } from 'vue';
 
 const { data, base, csrf } = defineProps(['data', 'base', 'csrf']);
+const refresh = () => window.location.reload();
 const errors = window.portal.errors;
-const peak = computed(() => Math.max(1, ...data.hours.map(h => h.value)));
+const peak = computed(() => Math.max(0, ...data.hours.map(h => h.value)));
 const label = value => value?.replace(/[._]/g, ' ').replace(/^./, c => c.toUpperCase());
 const confirmRelease = (e, block) => {
     if (!window.confirm('Remove the ' + block.scope + ' block on ' + block.ip + '?')) e.preventDefault();
@@ -13,8 +14,8 @@ const confirmRelease = (e, block) => {
 <template>
     <section class="monitor">
         <div class="line">
-            <p>Last 24 hourly intervals · UTC · Blocks shown live at page load</p>
-            <a class="text-link" :href="base + '/admin'">Refresh overview ↻</a>
+            <p>24 hourly intervals including this hour · UTC · Snapshot at page load</p>
+            <button type="button" class="text-link" @click="refresh">Refresh overview ↻</button>
         </div>
         <div class="metrics">
             <div class="card metric" v-for="(count, key) in data.metrics" :key="key">
@@ -24,11 +25,12 @@ const confirmRelease = (e, block) => {
         <div class="split">
             <section class="card box">
                 <div class="line"><h2>Event volume</h2><span>Peak {{ peak }} / hour</span></div>
-                <div class="plot">
+                <p v-if="!peak" class="empty">No activity during this period.</p>
+                <div v-else class="plot">
                     <div class="slot" v-for="(hour, i) in data.hours" :key="hour.label"
                         :title="hour.label + ':00 UTC · ' + hour.value + ' events'">
                         <b v-if="hour.value">{{ hour.value }}</b>
-                        <i :style="{ height: hour.value / peak * 70 + '%' }"></i>
+                        <i v-show="hour.value" :style="{ height: hour.value / (peak || 1) * 70 + '%' }"></i>
                         <small>{{ i % 4 === 0 ? hour.label : '' }}</small>
                     </div>
                 </div>
@@ -38,7 +40,7 @@ const confirmRelease = (e, block) => {
                 <p v-if="!data.alerts.length">No high alerts in this period.</p>
                 <div v-for="a in data.alerts" :key="a.id" class="entry">
                     <strong>{{ label(a.event) }} · {{ a.reason }}</strong>
-                    <p>{{ a.ip }} · {{ a.created_at.slice(11) }} UTC</p>
+                    <p>{{ a.ip }} · {{ a.created_at.slice(5) }} UTC</p>
                 </div>
             </section>
         </div>
@@ -47,6 +49,7 @@ const confirmRelease = (e, block) => {
             <form v-for="b in data.blocks.data" :key="b.id" method="post" class="line entry"
                 :action="base + '/admin/security/blocks/' + b.id + '/release'" @submit="confirmRelease($event, b)">
                 <input type="hidden" name="_token" :value="csrf">
+                <input type="hidden" name="expires_at" :value="b.expires_at">
                 <strong>{{ b.ip }} · {{ label(b.scope) }}</strong>
                 <span>Expires {{ b.expires_at }} UTC</span>
                 <button class="button secondary">Remove block</button>
@@ -84,7 +87,7 @@ const confirmRelease = (e, block) => {
                     </tbody>
                 </table>
             </div>
-            <p v-if="!data.logs.total">No events match these filters.</p>
+            <p v-if="!data.logs.data.length">No events match these filters.</p>
             <div class="line pager">
                 <span>Page {{ data.logs.current_page }} of {{ data.logs.last_page }}</span>
                 <a v-if="data.logs.prev_page_url" class="text-link" :href="data.logs.prev_page_url + '#audit'">Previous</a>
@@ -101,6 +104,7 @@ const confirmRelease = (e, block) => {
 strong,h2 {color:#14233d}
 .box {padding:1.15rem;min-width:0}
 .entry {border-top:1px solid var(--line);margin-top:.65rem;padding-top:.65rem;overflow-wrap:anywhere}
+.empty {padding:3rem 0;text-align:center}
 .plot {display:flex;height:170px;gap:1%;margin-top:1rem;background:repeating-linear-gradient(0deg,transparent 0 41px,#edf2f8 41px 42px)}
 .slot {flex:1;min-width:0;display:flex;align-items:center;justify-content:flex-end;flex-direction:column;font-size:.72rem}
 .slot i {width:100%;border-radius:4px 4px 0 0;background:#2560cd;min-height:2px}

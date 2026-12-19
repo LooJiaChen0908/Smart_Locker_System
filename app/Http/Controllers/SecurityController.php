@@ -16,6 +16,7 @@ class SecurityController
             'ip' => 'nullable|ip',
             'date' => 'nullable|date_format:Y-m-d',
             'page' => 'nullable|integer|min:1|max:100000',
+            'blocks' => 'nullable|integer|min:1|max:100000',
         ]);
         $logs = DB::table('security_logs');
         foreach (['severity', 'ip', 'event'] as $key) {
@@ -55,13 +56,23 @@ class SecurityController
 
     public function release(Request $request, int $id, SecurityMonitor $monitor)
     {
-        DB::transaction(function () use ($request, $id, $monitor) {
+        $released = DB::transaction(function () use ($request, $id, $monitor) {
             $block = DB::table('security_blocks')->where('id', $id)
                 ->where('expires_at', '>', now())->lockForUpdate()->first();
             abort_unless($block, 404);
+            // An upsert can reuse a row ID for a later restriction on the same IP.
+            if ($request->input('expires_at') !== $block->expires_at) {
+                return false;
+            }
             DB::table('security_blocks')->where('id', $id)->delete();
-            $monitor->record('block.released', reason: $block->scope, actor: $request->user()->id, ip: $block->ip);
+            $monitor->record('block.released', reason: $block->scope, actor: $request->user()->id, ip: $block->ip, required: true);
+
+            return true;
         });
+
+        if (! $released) {
+            return redirect()->route('dashboard')->with('status', 'The block changed. Review its current expiry before removing it.');
+        }
 
         return redirect()->route('dashboard')->with('status', 'Temporary block removed. Standard rate limits still apply.');
     }

@@ -23,3 +23,9 @@ Use synthetic data only. In an isolated local test, filter the log to high sever
 ## Deployment limits
 
 Scope is classroom demonstration. Alert counts are indicators. Shared IPs can cause false positives and distributed attempts may evade IP rules. The log contains personal data such as IPs. Define retention and secure backups before deployment. Expired blocks stop applying automatically, but old rows remain. Audit insert failure is logged separately. A cache or block database outage can interrupt protection or requests. There is no external notification service for security alerts. Existing generic responses reduce explicit disclosure but timing equivalence has not been established.
+
+## Review safeguards
+
+Role eligibility is checked inside the authentication attempt. An ineligible account cannot produce a successful login entry. Browser sign-in limits provide a return link and retry interval. JSON callers retain the 429 response. Restricted dashboard responses disallow caching.
+
+The release form submits the expiry displayed when the dashboard loaded. A stale submission cannot remove a renewed block with the same row ID. If writing the release audit fails, the transaction rolls back the deletion. The normal refresh control keeps current filters. All ten monitoring feature tests are in tests/Feature/SecurityMonitorTest.php.

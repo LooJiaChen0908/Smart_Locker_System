@@ -76,7 +76,7 @@ class SecurityMonitorTest extends TestCase
         $security = User::factory()->create(['role' => 'security_admin']);
         $this->actingAs($security)->get('/admin?severity=warning&event=access.denied&ip=127.0.0.1')
             ->assertViewHas('page', 'security')->assertViewHas('data.logs', fn ($logs) => $logs->total() === 2);
-        $this->post($url)->assertRedirect('/admin');
+        $this->post($url, ['expires_at' => DB::table('security_blocks')->value('expires_at')])->assertRedirect('/admin');
         $this->assertDatabaseCount('security_blocks', 0);
         $this->assertDatabaseHas('security_logs', ['event' => 'block.released', 'actor_id' => $security->id]);
         $this->post($url)->assertNotFound();
@@ -108,5 +108,58 @@ class SecurityMonitorTest extends TestCase
         $this->postJson('/verify/resend', $input)->assertStatus(429);
         $this->assertDatabaseHas('security_logs', ['event' => 'resend.requested']);
         $this->assertDatabaseHas('security_logs', ['event' => 'rate.limited', 'reason' => 'resend']);
+    }
+
+    public function test_ineligible_roles_never_generate_login_success(): void
+    {
+        $user = User::factory()->create(['role' => null]);
+        $this->postJson('/login', ['email' => $user->email, 'password' => 'password'])->assertUnprocessable();
+        $this->assertGuest();
+        $this->assertDatabaseHas('security_logs', ['event' => 'login.failed']);
+        $this->assertDatabaseMissing('security_logs', ['event' => 'login.success']);
+    }
+
+    public function test_stale_release_does_not_remove_a_renewed_block(): void
+    {
+        $this->withoutVite()->actingAs(User::factory()->create(['role' => 'security_admin']));
+        $monitor = app(SecurityMonitor::class);
+        for ($i = 0; $i < 15; $i++) {
+            $monitor->failure('pickup', '192.0.2.55');
+        }
+        $block = DB::table('security_blocks')->first();
+        $this->travel(16)->minutes();
+        for ($i = 0; $i < 15; $i++) {
+            $monitor->failure('pickup', '192.0.2.55');
+        }
+        $this->post("/admin/security/blocks/{$block->id}/release", ['expires_at' => $block->expires_at])
+            ->assertRedirect('/admin')->assertSessionHas('status');
+        $this->assertDatabaseCount('security_blocks', 1);
+        $this->assertDatabaseMissing('security_logs', ['event' => 'block.released']);
+        $this->assertStringContainsString('no-store', $this->get('/admin')->assertOk()->headers->get('Cache-Control'));
+    }
+
+    public function test_release_is_rolled_back_if_audit_write_fails(): void
+    {
+        $this->actingAs(User::factory()->create(['role' => 'security_admin']));
+        $expiry = now()->addMinute()->toDateTimeString();
+        $id = DB::table('security_blocks')->insertGetId(['ip' => '192.0.2.2', 'scope' => 'login', 'expires_at' => $expiry]);
+        $this->mock(SecurityMonitor::class)->shouldReceive('record')->once()->andThrow(new \RuntimeException('audit unavailable'));
+        $this->post("/admin/security/blocks/$id/release", ['expires_at' => $expiry])->assertStatus(500);
+        $this->assertDatabaseHas('security_blocks', ['id' => $id]);
+    }
+
+    public function test_browser_login_limit_has_a_return_link_and_retry_time(): void
+    {
+        $this->withoutVite();
+        $input = ['email' => 'no-user@example.test', 'password' => 'bad-password'];
+        for ($i = 0; $i < 5; $i++) {
+            $this->post('/login', $input)->assertSessionHasErrors('email');
+        }
+        $this->post('/login', $input)->assertTooManyRequests()->assertHeader('Retry-After')
+            ->assertSee('Back to sign in')->assertDontSee($input['email']);
+        DB::table('security_blocks')->insert(['ip' => '127.0.0.1', 'scope' => 'login', 'expires_at' => now()->addMinutes(15)]);
+        $this->travel(2)->minutes();
+        $this->post('/login', $input)->assertTooManyRequests()->assertSee('Sign-in paused');
+        $this->postJson('/login', $input)->assertTooManyRequests()->assertJsonStructure(['message']);
     }
 }

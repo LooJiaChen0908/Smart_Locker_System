@@ -20,22 +20,15 @@ class AuthController extends Controller
     {
         $credentials = $request->validated();
 
-        if (! Auth::attempt($credentials)) {
+        if (! Auth::attemptWhen($credentials, fn ($user) =>
+            in_array($user->role, ['admin', 'security_admin', 'customer'], true)
+        )) {
             throw ValidationException::withMessages([
                 'email' => __('auth.failed'),
             ]);
         }
 
         $user = Auth::user();
-
-        if (! in_array($user->role, ['admin', 'security_admin', 'customer'], true)) {
-            Auth::logout();
-
-            throw ValidationException::withMessages([
-                'email' => __('auth.failed'),
-            ]);
-        }
-
         $request->session()->regenerate();
 
         if ($user->role === 'customer') {

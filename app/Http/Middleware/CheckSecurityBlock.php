@@ -14,8 +14,13 @@ class CheckSecurityBlock
             ->where('ip', $request->ip())->where('expires_at', '>', now())->value('expires_at');
 
         if ($until) {
+            $seconds = max(1, strtotime($until) - now()->timestamp);
+            if ($scope === 'login' && ! $request->expectsJson()) {
+                return response()->view('errors.login-limit', compact('seconds'), 429, ['Retry-After' => $seconds]);
+            }
+
             return response()->json(['message' => 'Too many attempts. Please try again later.'], 429,
-                ['Retry-After' => max(1, strtotime($until) - now()->timestamp)]);
+                ['Retry-After' => $seconds]);
         }
 
         return $next($request);

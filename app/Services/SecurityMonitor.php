@@ -28,9 +28,19 @@ class SecurityMonitor
         Event::listen(LockerReleased::class, fn ($e) => $this->record('locker.released', reason: $e->reason, parcel: $e->parcel->id, locker: $e->locker->id));
         Event::listen(RequestHandled::class, function ($e) {
             $request = $e->request;
-            $scope = $request->is('login') ? 'login' : ($request->is('verify/resend') ? 'resend' : 'pickup');
+            if ($request->routeIs('dashboard', 'security.release')) {
+                $e->response->headers->set('Cache-Control', 'private, no-store');
+            }
+
+            $scope = match (true) {
+                $request->is('login') => 'login',
+                $request->routeIs('otp.resend') => 'resend',
+                $request->routeIs('otp.verify') => 'pickup',
+                $request->routeIs('security.release') => 'block_release',
+                default => 'other',
+            };
             if ($e->response->getStatusCode() === 429) {
-                $this->record('rate.limited', 'warning', $scope);
+                $this->record('rate.limited', 'warning', $scope, actor: $request->user()?->id);
             } elseif ($e->response->getStatusCode() === 403) {
                 $this->record('access.denied', 'warning', actor: $request->user()?->id);
             } elseif ($request->routeIs('otp.resend') && $e->response->isSuccessful()) {
@@ -49,7 +59,7 @@ class SecurityMonitor
         if ($count === 5) {
             $this->record('failure.cluster', 'high', $scope, ip: $ip);
         }
-        if ($count >= 15) {
+        if ($count === 15) {
             DB::table('security_blocks')->upsert([
                 'scope' => $scope, 'ip' => $ip, 'expires_at' => now()->addMinutes(15),
             ], ['ip', 'scope'], ['expires_at']);
@@ -58,7 +68,7 @@ class SecurityMonitor
         }
     }
 
-    public function record(string $event, string $severity = 'info', ?string $reason = null, ?int $actor = null, ?int $parcel = null, ?int $locker = null, ?string $ip = null): void
+    public function record(string $event, string $severity = 'info', ?string $reason = null, ?int $actor = null, ?int $parcel = null, ?int $locker = null, ?string $ip = null, bool $required = false): void
     {
         // Explicit allowlist. Never serialize an auth event, request or exception context.
         try {
@@ -67,7 +77,11 @@ class SecurityMonitor
                 'actor_id' => $actor, 'parcel_id' => $parcel, 'locker_id' => $locker,
                 'ip' => $ip ?? request()->ip(), 'created_at' => now(),
             ]);
-        } catch (\Illuminate\Database\QueryException) {
+        } catch (\Illuminate\Database\QueryException $error) {
+            if ($required) {
+                throw $error;
+            }
+
             Log::error('Security audit write failed', ['event' => $event]);
         }
     }
