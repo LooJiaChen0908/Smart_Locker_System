@@ -312,12 +312,15 @@ async function confirm(action) {
             </a>
 
             <nav aria-label="Admin navigation">
+                <a v-if="user.role === 'security_admin'" :href="base + '/'">Home</a>
                 <a
                     :href="base + '/admin'"
                     :aria-current="['dashboard', 'security'].includes(page) ? 'page' : undefined"
                 >
                     Dashboard
                 </a>
+
+                <a v-if="user.role === 'security_admin'" :href="base + '/verify'">Verify Pickup</a>
 
                 <template v-if="user.role === 'admin'">
                     <a
