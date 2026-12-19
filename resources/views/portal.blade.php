@@ -16,6 +16,7 @@
             'errors' => $errors->getMessages(),
             'old' => Illuminate\Support\Arr::only(session()->getOldInput(), [
                 'email', 'tracking_number', 'recipient_name', 'recipient_email', 'recipient_phone', 'description',
+                'code', 'location', 'size', 'notes', 'locker_id',
             ]),
             'data' => $data ?? [],
             'user' => auth()->user()?->only('name', 'role'),

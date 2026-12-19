@@ -48,7 +48,7 @@ class OtpFlowTest extends TestCase
         $this->postJson('/verify', $payload)->assertOk()->assertExactJson(['redirect' => route('otp.success')]);
         $this->get('/verify/success')->assertOk();
         $this->assertNotNull($otp->fresh()->used_at);
-        $this->assertSame(Parcel::READY, $parcel->fresh()->status);
+        $this->assertSame(Parcel::COLLECTED, $parcel->fresh()->status);
         $this->postJson('/verify', $payload)->assertUnprocessable();
     }
 

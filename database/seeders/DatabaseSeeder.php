@@ -51,5 +51,7 @@ class DatabaseSeeder extends Seeder
                 ])->save();
             }
         }
+
+        $this->call(LockerSeeder::class);
     }
 }

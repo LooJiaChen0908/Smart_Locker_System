@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Http\Requests\StoreParcelRequest;
 use App\Http\Requests\UpdateParcelRequest;
+use App\Models\Locker;
 use App\Models\Parcel;
 use App\Services\ParcelService;
 use Illuminate\Http\RedirectResponse;
@@ -52,7 +53,25 @@ class ParcelController extends Controller
     {
         Gate::authorize('view', $parcel);
 
-        return view('portal', ['page' => 'parcel', 'data' => ['parcel' => $parcel->load('registrar:id,name')]]);
+        $assignment = $parcel->activeLockerAssignment()
+            ->with('locker:id,code,location,size,status')
+            ->first();
+
+        $availableLockers = $assignment === null && $parcel->isEditable()
+            ? Locker::query()
+                ->where('status', Locker::AVAILABLE)
+                ->orderBy('code')
+                ->get(['id', 'code', 'location', 'size'])
+            : collect();
+
+        return view('portal', [
+            'page' => 'parcel',
+            'data' => [
+                'parcel' => $parcel->load('registrar:id,name'),
+                'assignment' => $assignment,
+                'availableLockers' => $availableLockers,
+            ],
+        ]);
     }
 
     public function edit(Parcel $parcel): View
@@ -69,10 +88,17 @@ class ParcelController extends Controller
         return redirect()->route('parcels.show', $parcel)->with('status', 'Parcel updated.');
     }
 
-    public function ready(Parcel $parcel): RedirectResponse
+    public function ready(Request $request, Parcel $parcel): RedirectResponse
     {
         Gate::authorize('ready', $parcel);
-        $this->parcels->ready($parcel);
+
+        $validated = $request->validate([
+            'locker_id' => ['nullable', 'integer', 'exists:lockers,id'],
+        ]);
+
+        $lockerId = isset($validated['locker_id']) ? (int) $validated['locker_id'] : null;
+
+        $this->parcels->ready($parcel, $lockerId, $request->user());
 
         return redirect()->route('parcels.show', $parcel)->with('status', 'Parcel is ready for pickup.');
     }

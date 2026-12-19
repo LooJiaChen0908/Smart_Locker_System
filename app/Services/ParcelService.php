@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\LockerAssignment;
 use App\Models\NotificationLog;
 use App\Models\Parcel;
 use App\Models\User;
@@ -12,10 +13,16 @@ use Illuminate\Validation\ValidationException;
 
 class ParcelService
 {
-    public function __construct(private OtpService $otps, private NotificationService $notifications) {}
+    public function __construct(
+        private OtpService $otps,
+        private NotificationService $notifications,
+        private LockerService $lockers,
+    ) {}
 
     public function register(array $data, User $registrar): Parcel
     {
+        $data['recipient_email'] = strtolower(trim((string) $data['recipient_email']));
+
         return $this->saveWithUniqueTrackingNumber(function () use ($data, $registrar) {
             $parcel = new Parcel($data);
             $parcel->registered_by = $registrar->id;
@@ -29,12 +36,14 @@ class ParcelService
 
     public function update(Parcel $parcel, array $data): void
     {
+        $data['recipient_email'] = strtolower(trim((string) $data['recipient_email']));
+
         $this->saveWithUniqueTrackingNumber(function () use ($parcel, $data) {
             DB::transaction(function () use ($parcel, $data) {
                 $locked = Parcel::query()->lockForUpdate()->findOrFail($parcel->id);
                 abort_unless($locked->isEditable(), 409, 'This parcel can no longer be edited.');
 
-                $emailChanged = $locked->recipient_email !== $data['recipient_email'];
+                $emailChanged = strcasecmp(trim($locked->recipient_email), $data['recipient_email']) !== 0;
 
                 if ($emailChanged) {
                     $this->otps->invalidateForLockedParcel($locked);
@@ -50,11 +59,13 @@ class ParcelService
         }, $data['tracking_number'], $parcel);
     }
 
-    public function ready(Parcel $parcel): void
+    public function ready(Parcel $parcel, ?int $lockerId = null, ?User $actor = null): void
     {
-        DB::transaction(function () use ($parcel) {
+        DB::transaction(function () use ($parcel, $lockerId, $actor) {
             $locked = Parcel::query()->lockForUpdate()->findOrFail($parcel->id);
             abort_unless($locked->status === Parcel::PENDING, 409, 'This parcel is no longer pending.');
+
+            $this->lockers->assignForLockedParcel($locked, $lockerId, $actor);
 
             $locked->status = Parcel::READY;
             $locked->ready_at = now();
@@ -72,6 +83,7 @@ class ParcelService
             abort_unless($locked->isEditable(), 409, 'This parcel can no longer be cancelled.');
 
             $this->otps->invalidateForLockedParcel($locked);
+            $this->lockers->releaseForLockedParcel($locked, LockerAssignment::REASON_CANCELLED);
             $locked->status = Parcel::CANCELLED;
             $locked->cancelled_at = now();
             $locked->save();

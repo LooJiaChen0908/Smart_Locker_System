@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class Parcel extends Model
 {
@@ -43,5 +44,16 @@ class Parcel extends Model
     public function notificationLogs(): HasMany
     {
         return $this->hasMany(NotificationLog::class);
+    }
+
+    public function lockerAssignments(): HasMany
+    {
+        return $this->hasMany(LockerAssignment::class);
+    }
+
+    public function activeLockerAssignment(): HasOne
+    {
+        return $this->hasOne(LockerAssignment::class)
+            ->where('status', LockerAssignment::ACTIVE);
     }
 }
