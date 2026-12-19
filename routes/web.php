@@ -1,6 +1,8 @@
 <?php
 
 use App\Http\Controllers\AuthController;
+use App\Http\Controllers\SecurityController;
+use App\Http\Middleware\CheckSecurityBlock;
 use App\Http\Controllers\Customer\CustomerDashboardController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\LockerController;
@@ -14,17 +16,20 @@ Route::redirect('/pickup', '/verify')->name('pickup.redirect');
 
 Route::controller(OtpController::class)->prefix('verify')->group(function () {
     Route::get('/', 'show')->name('otp.show');
-    Route::post('/', 'verify')->middleware('throttle:otp.verify')->name('otp.verify');
+    Route::post('/', 'verify')->middleware([CheckSecurityBlock::class.':pickup', 'throttle:otp.verify'])->name('otp.verify');
     Route::post('/resend', 'resend')->middleware('throttle:otp.resend')->name('otp.resend');
     Route::get('/success', 'success')->name('otp.success');
 });
 
 Route::middleware('guest')->group(function () {
     Route::get('/login', [AuthController::class, 'create'])->name('login');
-    Route::post('/login', [AuthController::class, 'store'])->middleware('throttle:login');
+    Route::post('/login', [AuthController::class, 'store'])->middleware([CheckSecurityBlock::class.':login', 'throttle:login']);
 });
 
 Route::middleware('auth')->group(function () {
+    Route::post('/admin/security/blocks/{id}/release', [SecurityController::class, 'release'])
+        ->whereNumber('id')->middleware(['role:security_admin', 'throttle:20,1'])->name('security.release');
+
     Route::post('/logout', [AuthController::class, 'destroy'])->name('logout');
 
     Route::get('/admin', DashboardController::class)

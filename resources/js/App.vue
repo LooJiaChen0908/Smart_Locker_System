@@ -1,13 +1,14 @@
 
 <script setup>
 import { computed, nextTick, ref } from 'vue';
+import SecurityDashboard from './SecurityDashboard.vue';
 import RecordTable from './RecordTable.vue';
 import VerifyForm from './VerifyForm.vue';
 
 const { page, base, data, user, errors, old, status } = window.portal;
 const csrf = document.querySelector('meta[name="csrf-token"]').content;
 
-const admin = page === 'reserved' || [
+const admin = page === 'security' || [
     'dashboard',
     'parcels',
     'parcel-form',
@@ -54,7 +55,7 @@ const titles = {
     parcel: 'Parcel details',
     lockers: 'Virtual lockers',
     notifications: 'Notification history',
-    reserved: 'Security administrator',
+    security: 'Security monitoring',
     'parcel-form': parcel ? 'Edit parcel' : 'Register parcel',
 };
 
@@ -313,7 +314,7 @@ async function confirm(action) {
             <nav aria-label="Admin navigation">
                 <a
                     :href="base + '/admin'"
-                    :aria-current="['dashboard', 'reserved'].includes(page) ? 'page' : undefined"
+                    :aria-current="['dashboard', 'security'].includes(page) ? 'page' : undefined"
                 >
                     Dashboard
                 </a>
@@ -387,9 +388,7 @@ async function confirm(action) {
                 {{ status }}
             </p>
 
-            <p v-if="page === 'reserved'" class="muted">
-                This account is reserved for security monitoring.
-            </p>
+            <SecurityDashboard v-if="page === 'security'" :data="data" :base="base" :csrf="csrf" />
 
             <!-- Admin Dashboard -->
             <template v-if="page === 'dashboard'">

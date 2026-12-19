@@ -13,7 +13,7 @@ class DashboardController extends Controller
     public function __invoke(Request $request): View
     {
         if ($request->user()->role === 'security_admin') {
-            return view('portal', ['page' => 'reserved']);
+            return view('portal', ['page' => 'security', 'data' => app(SecurityController::class)->overview($request)]);
         }
 
         Gate::authorize('viewAny', Parcel::class);

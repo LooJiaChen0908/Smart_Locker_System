@@ -12,6 +12,8 @@ class AppServiceProvider extends ServiceProvider
 {
     public function boot(): void
     {
+        app(\App\Services\SecurityMonitor::class)->register();
+
         RateLimiter::for('login', function (Request $request) {
             $email = $request->input('email');
             $identity = is_string($email) ? Str::lower(trim($email)) : '';
