@@ -13,7 +13,7 @@ class CustomerDashboardController extends Controller
     {
         $parcels = Parcel::query()
             ->whereRaw('LOWER(recipient_email) = ?', [strtolower(trim($request->user()->email))])
-            ->with('activeLockerAssignment.locker:id,code,location,size')
+            ->with(['activeLockerAssignment.locker:id,code,location', 'lastReleasedAssignment.locker:id,code,location'])
             ->latest('id')
             ->get()
             ->map(fn (Parcel $parcel) => [
@@ -23,12 +23,16 @@ class CustomerDashboardController extends Controller
                 'status' => $parcel->status,
                 'created_at' => $parcel->created_at,
                 'collected_at' => $parcel->collected_at,
-                'locker_code' => $parcel->status === Parcel::READY
-                    ? $parcel->activeLockerAssignment?->locker?->code
-                    : null,
-                'locker_location' => $parcel->status === Parcel::READY
-                    ? $parcel->activeLockerAssignment?->locker?->location
-                    : null,
+                'locker_code' => match ($parcel->status) {
+                    Parcel::READY => $parcel->activeLockerAssignment?->locker?->code,
+                    Parcel::COLLECTED => $parcel->lastReleasedAssignment?->locker?->code,
+                    default => null,
+                },
+                'locker_location' => match ($parcel->status) {
+                    Parcel::READY => $parcel->activeLockerAssignment?->locker?->location,
+                    Parcel::COLLECTED => $parcel->lastReleasedAssignment?->locker?->location,
+                    default => null,
+                },
             ]);
 
         return view('portal', [

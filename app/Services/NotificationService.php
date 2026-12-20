@@ -21,6 +21,7 @@ class NotificationService
         string $type,
         ?ParcelOtp $otp = null,
         #[SensitiveParameter] ?string $code = null,
+        bool $deferDelivery = false,
     ): void {
         $notification = new NotificationLog;
         $notification->forceFill([
@@ -38,10 +39,11 @@ class NotificationService
             $parcel->pickup_reference,
             $code,
             $otp?->expires_at->format('d M Y, H:i T'),
+            $parcel->activeLockerAssignment?->locker?->location,
         );
 
-        DB::afterCommit(function () use ($notification, $mail) {
-            if ($notification->type === NotificationLog::REPLACEMENT) {
+        DB::afterCommit(function () use ($notification, $mail, $deferDelivery) {
+            if ($deferDelivery) {
                 defer(fn () => $this->deliver($notification, $mail));
 
                 return;

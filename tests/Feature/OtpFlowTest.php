@@ -22,6 +22,7 @@ class OtpFlowTest extends TestCase
         parent::setUp();
 
         config(['portal.otp_secret' => bin2hex(random_bytes(32))]);
+        $this->seed(\Database\Seeders\LockerSeeder::class);
         Mail::fake();
     }
 
@@ -39,7 +40,7 @@ class OtpFlowTest extends TestCase
         $this->assertDatabaseHas('notification_logs', ['parcel_otp_id' => $otp->id, 'type' => NotificationLog::INITIAL]);
     }
 
-    public function test_correct_code_is_consumed_once_and_parcel_stays_ready(): void
+    public function test_correct_code_is_consumed_once_and_parcel_is_collected(): void
     {
         $this->withoutVite();
         [$parcel, $otp, $code] = $this->readyParcel();

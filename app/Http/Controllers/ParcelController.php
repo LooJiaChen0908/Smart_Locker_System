@@ -6,6 +6,7 @@ use App\Http\Requests\StoreParcelRequest;
 use App\Http\Requests\UpdateParcelRequest;
 use App\Models\Locker;
 use App\Models\Parcel;
+use App\Services\OtpService;
 use App\Services\ParcelService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -69,6 +70,8 @@ class ParcelController extends Controller
             'data' => [
                 'parcel' => $parcel->load('registrar:id,name'),
                 'assignment' => $assignment,
+                'previousAssignment' => $assignment ? null : $parcel->lastReleasedAssignment()->with('locker:id,code,location')->first(),
+                'deliveryFailed' => $parcel->needsDeliveryRetry(),
                 'availableLockers' => $availableLockers,
             ],
         ]);
@@ -85,7 +88,7 @@ class ParcelController extends Controller
     {
         $this->parcels->update($parcel, $request->validated());
 
-        return redirect()->route('parcels.show', $parcel)->with('status', 'Parcel updated.');
+        return $this->deliveryResponse($parcel, 'Parcel updated.');
     }
 
     public function ready(Request $request, Parcel $parcel): RedirectResponse
@@ -100,7 +103,27 @@ class ParcelController extends Controller
 
         $this->parcels->ready($parcel, $lockerId, $request->user());
 
-        return redirect()->route('parcels.show', $parcel)->with('status', 'Parcel is ready for pickup.');
+        return $this->deliveryResponse($parcel, 'Parcel is ready for pickup.');
+    }
+
+    public function retry(Parcel $parcel, OtpService $otps): RedirectResponse
+    {
+        Gate::authorize('update', $parcel);
+
+        if (! $otps->retryFailedDelivery($parcel)) {
+            return redirect()->route('parcels.show', $parcel)->withErrors([
+                'retry' => 'No retry sent. Check the latest delivery and locker assignment. Wait 60 seconds between codes. Up to three replacements are allowed in 15 minutes.',
+            ]);
+        }
+
+        return $this->deliveryResponse($parcel, 'Pickup instructions and a new code were sent.');
+    }
+
+    private function deliveryResponse(Parcel $parcel, string $message): RedirectResponse
+    {
+        $response = redirect()->route('parcels.show', $parcel);
+
+        return $parcel->refresh()->needsDeliveryRetry() ? $response : $response->with('status', $message);
     }
 
     public function cancel(Parcel $parcel): RedirectResponse

@@ -2,6 +2,12 @@ Hello {{ $recipientName }},
 
 Your parcel {{ $trackingNumber }} is ready for pickup.
 
+@if ($location)
+Pickup location
+{{ $location }}
+Please go to this location before verifying. Verification completes pickup and shows your locker number.
+
+@endif
 Pickup reference
 {{ $reference }}
 

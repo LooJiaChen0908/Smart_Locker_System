@@ -27,7 +27,7 @@ class OtpService
     /**
      * The caller holds an exclusive lock on the parcel in an open transaction.
      */
-    public function issueForLockedParcel(Parcel $parcel, string $type): void
+    public function issueForLockedParcel(Parcel $parcel, string $type, bool $deferDelivery = false): void
     {
         if (DB::transactionLevel() === 0 || $parcel->status !== Parcel::READY) {
             throw new LogicException('OTP issuance requires a locked parcel that is ready for pickup.');
@@ -53,7 +53,7 @@ class OtpService
 
         $parcel->otps()->save($otp);
 
-        $this->notifications->queueAfterCommit($parcel, $type, $otp, $code);
+        $this->notifications->queueAfterCommit($parcel, $type, $otp, $code, $deferDelivery);
     }
 
     public function invalidateForLockedParcel(Parcel $parcel): void
@@ -118,32 +118,46 @@ class OtpService
     {
         DB::transaction(function () use ($reference) {
             $parcel = $this->lockReadyParcel($reference);
-
-            if (! $parcel) {
-                return;
-            }
-
-            $now = now();
-            $latest = $parcel->otps()->latest('id')->lockForUpdate()->first();
-
-            if (
-                $latest &&
-                $latest->created_at->gt(
-                    $now->copy()->subSeconds(self::RESEND_COOLDOWN_SECONDS)
-                )
-            ) {
-                return;
-            }
-
-            $recentResends = $parcel->notificationLogs()
-                ->where('type', NotificationLog::REPLACEMENT)
-                ->where('created_at', '>', $now->copy()->subMinutes(self::RESEND_WINDOW_MINUTES))
-                ->count();
-
-            if ($recentResends < self::MAX_RESENDS) {
-                $this->issueForLockedParcel($parcel, NotificationLog::REPLACEMENT);
+            if ($parcel) {
+                $this->replaceForLockedParcel($parcel, deferDelivery: true);
             }
         }, 3);
+    }
+
+    public function retryFailedDelivery(Parcel $parcel): bool
+    {
+        return DB::transaction(function () use ($parcel) {
+            $locked = Parcel::query()->lockForUpdate()->findOrFail($parcel->id);
+
+            return $locked->needsDeliveryRetry() && $this->replaceForLockedParcel($locked, deferDelivery: false);
+        }, 3);
+    }
+
+    private function replaceForLockedParcel(Parcel $parcel, bool $deferDelivery): bool
+    {
+        if (! $parcel->activeLockerAssignment()->exists()) {
+            return false;
+        }
+
+        $now = now();
+        $latest = $parcel->otps()->latest('id')->lockForUpdate()->first();
+
+        if ($latest && $latest->created_at->gt($now->copy()->subSeconds(self::RESEND_COOLDOWN_SECONDS))) {
+            return false;
+        }
+
+        $recentResends = $parcel->notificationLogs()
+            ->where('type', NotificationLog::REPLACEMENT)
+            ->where('created_at', '>', $now->copy()->subMinutes(self::RESEND_WINDOW_MINUTES))
+            ->count();
+
+        if ($recentResends >= self::MAX_RESENDS) {
+            return false;
+        }
+
+        $this->issueForLockedParcel($parcel, NotificationLog::REPLACEMENT, $deferDelivery);
+
+        return true;
     }
 
     private function lockReadyParcel(string $reference): ?Parcel

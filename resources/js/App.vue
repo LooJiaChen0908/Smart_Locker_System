@@ -1,13 +1,14 @@
 
 <script setup>
 import { computed, nextTick, ref } from 'vue';
+import SecurityDashboard from './SecurityDashboard.vue';
 import RecordTable from './RecordTable.vue';
 import VerifyForm from './VerifyForm.vue';
 
 const { page, base, data, user, errors, old, status } = window.portal;
 const csrf = document.querySelector('meta[name="csrf-token"]').content;
 
-const admin = page === 'reserved' || [
+const admin = page === 'security' || [
     'dashboard',
     'parcels',
     'parcel-form',
@@ -54,7 +55,7 @@ const titles = {
     parcel: 'Parcel details',
     lockers: 'Virtual lockers',
     notifications: 'Notification history',
-    reserved: 'Security administrator',
+    security: 'Security monitoring',
     'parcel-form': parcel ? 'Edit parcel' : 'Register parcel',
 };
 
@@ -72,7 +73,12 @@ const formatDate = value => value
     }).format(new Date(value))
     : '—';
 
+function trackingLocked(name) {
+    return name === 'tracking_number' && parcel?.status === 'ready_for_pickup';
+}
+
 function fieldValue(name) {
+    if (trackingLocked(name)) return parcel.tracking_number;
     return old[name] ?? parcel?.[name] ?? '';
 }
 
@@ -165,12 +171,13 @@ async function confirm(action) {
             <!-- OTP Verification -->
             <section v-if="page === 'verify'" class="card public-card">
                 <h1>Verify pickup</h1>
-                <p class="muted">Enter the details from your parcel email.</p>
+                <p class="muted">At the pickup location, enter the reference and code from your email. Verification completes pickup and releases the locker.</p>
 
                 <VerifyForm
                     :base="base"
                     :csrf="csrf"
                     :resend-seconds="data.resendSeconds"
+                    :initial-reference="data.reference ?? ''"
                 />
             </section>
 
@@ -178,12 +185,7 @@ async function confirm(action) {
             <section v-if="page === 'verified'" class="card public-card">
                 <div class="success-mark" aria-hidden="true">✓</div>
                 <h1>Pickup confirmed</h1>
-                <p class="muted">
-                    {{ pickupConfirmation.locker_code
-                        ? 'Your verification code was accepted and your locker has been released.'
-                        : 'Your verification code was accepted and your parcel has been marked as collected.'
-                    }}
-                </p>
+                <p class="muted">Your parcel was collected. The virtual locker has been released.</p>
 
                 <dl v-if="pickupConfirmation.locker_code || pickupConfirmation.tracking_number" class="details confirmation-details">
                     <div v-if="pickupConfirmation.locker_code">
@@ -208,11 +210,15 @@ async function confirm(action) {
                 </dl>
 
                 <p v-if="pickupConfirmation.locker_code" class="notice">
-                    Locker {{ pickupConfirmation.locker_code }} is now unlocked. Collect your parcel and close the door firmly.
+                    You can refresh this receipt for five minutes in this browser. Close it when using a shared device.
                 </p>
 
                 <div class="actions" style="margin-top: 1.25rem;">
-                    <a class="button primary" :href="base + '/'">Return home</a>
+                    <form method="post" :action="base + '/verify/dismiss'">
+                        <input type="hidden" name="_token" :value="csrf">
+                        <button class="button primary">Close receipt</button>
+                    </form>
+                    <a class="button secondary" :href="base + '/'">Return home</a>
                 </div>
             </section>
 
@@ -250,8 +256,8 @@ async function confirm(action) {
                             </span>
                         </p>
 
-                        <p v-if="item.status === 'ready_for_pickup' && item.locker_code">
-                            <strong>Locker:</strong>
+                        <p v-if="item.locker_code">
+                            <strong>{{ item.status === 'collected' ? 'Released locker' : 'Locker' }}</strong>
                             <span class="reference">{{ item.locker_code }}</span>
                             <span v-if="item.locker_location" class="muted"> — {{ item.locker_location }}</span>
                         </p>
@@ -261,8 +267,10 @@ async function confirm(action) {
                             {{ formatDate(item.created_at) }}
                         </p>
 
+                        <p v-if="item.collected_at"><strong>Collected</strong> {{ formatDate(item.collected_at) }}</p>
+
                         <p v-if="item.status === 'ready_for_pickup'">
-                            <a class="text-link" :href="base + '/verify'">
+                            <a class="text-link" :href="base + '/verify?parcel=' + item.id">
                                 Verify code &amp; collect parcel →
                             </a>
                         </p>
@@ -311,12 +319,15 @@ async function confirm(action) {
             </a>
 
             <nav aria-label="Admin navigation">
+                <a :href="base + '/'">Home</a>
                 <a
                     :href="base + '/admin'"
-                    :aria-current="['dashboard', 'reserved'].includes(page) ? 'page' : undefined"
+                    :aria-current="['dashboard', 'security'].includes(page) ? 'page' : undefined"
                 >
                     Dashboard
                 </a>
+
+                <a :href="base + '/verify'">Verify Pickup</a>
 
                 <template v-if="user.role === 'admin'">
                     <a
@@ -387,9 +398,7 @@ async function confirm(action) {
                 {{ status }}
             </p>
 
-            <p v-if="page === 'reserved'" class="muted">
-                This account is reserved for security monitoring.
-            </p>
+            <SecurityDashboard v-if="page === 'security'" :data="data" :base="base" :csrf="csrf" />
 
             <!-- Admin Dashboard -->
             <template v-if="page === 'dashboard'">
@@ -502,10 +511,12 @@ async function confirm(action) {
                             :name="field.name"
                             :value="fieldValue(field.name)"
                             :required="field.required"
+                            :readonly="trackingLocked(field.name)"
                             :maxlength="field.max"
                             :aria-invalid="errors[field.name] ? 'true' : undefined"
                         >
 
+                        <small v-if="trackingLocked(field.name)" class="muted">Locked because pickup instructions have been issued.</small>
                         <small v-if="errors[field.name]" class="field-error">
                             {{ errors[field.name][0] }}
                         </small>
@@ -601,6 +612,10 @@ async function confirm(action) {
                             ({{ sizeLabels[assignment.locker.size] ?? assignment.locker.size }}, {{ assignment.locker.location }})
                             — <span class="status" :data-status="assignment.locker.status">{{ lockerLabels[assignment.locker.status] ?? assignment.locker.status }}</span>
                         </dd>
+                        <dd v-else-if="data.previousAssignment?.locker">
+                            <span class="reference">{{ data.previousAssignment.locker.code }}</span>
+                            {{ data.previousAssignment.locker.location }} &middot; Released {{ formatDate(data.previousAssignment.released_at) }}
+                        </dd>
                         <dd v-else class="muted">Not assigned</dd>
                     </div>
 
@@ -616,6 +631,22 @@ async function confirm(action) {
                         </dd>
                     </div>
                 </dl>
+
+                <p v-if="errors.retry" role="alert" class="notice error">{{ errors.retry[0] }}</p>
+                <form v-if="data.deliveryFailed" class="notice error form-stack" method="post" :action="parcelUrl + '/retry'" @formdata="saving = true">
+                    <input type="hidden" name="_token" :value="csrf">
+                    <div role="alert">
+                        <strong>Pickup email failed.</strong> Check the recipient and mail service. Retry after 60 seconds to send the location, reference and a new code. The previous code will expire immediately.
+                    </div>
+                    <button class="button secondary" :disabled="saving || !assignment">Resend pickup email</button>
+                </form>
+
+                <p v-if="parcel.status === 'ready_for_pickup' && !assignment" class="notice error" role="alert">
+                    Assign a locker before this parcel can be collected.
+                </p>
+                <p v-if="!assignment && !availableLockers.length && ['pending', 'ready_for_pickup'].includes(parcel.status)" class="notice error">
+                    No lockers are available. <a class="text-link" :href="base + '/admin/lockers'">Manage lockers</a>
+                </p>
 
                 <p v-if="errors.locker_id" role="alert" class="notice error" style="margin-bottom: 1rem;">
                     {{ errors.locker_id[0] }}
@@ -659,6 +690,7 @@ async function confirm(action) {
                     <button
                         v-if="parcel.status === 'pending'"
                         class="button primary"
+                        :disabled="saving || (!assignment && !availableLockers.length)"
                         @click="confirm('ready')"
                     >
                         Mark ready for pickup

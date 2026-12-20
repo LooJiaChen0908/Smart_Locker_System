@@ -74,13 +74,15 @@ class ParcelPickupTest extends TestCase
         Event::assertDispatched(LockerReleased::class, fn (LockerReleased $e) => $e->locker->id === $locker->id && $e->reason === LockerAssignment::REASON_COLLECTED);
         Event::assertDispatched(ParcelPickupCompleted::class, fn (ParcelPickupCompleted $e) => $e->parcel->id === $parcel->id && $e->locker?->id === $locker->id);
 
-        // One-time confirmation page reveals released locker details, then redirects on reload
+        // The receipt can be refreshed without replaying the pickup.
         $this->get('/verify/success')
             ->assertOk()
             ->assertViewHas('page', 'verified')
             ->assertViewHas('data.confirmation.locker_code', 'L-P01')
             ->assertViewHas('data.confirmation.tracking_number', 'PICK-001');
 
+        $this->get('/verify/success')->assertOk()->assertViewHas('data.confirmation.locker_code', 'L-P01');
+        $this->travel(5)->minutes();
         $this->get('/verify/success')->assertRedirect('/verify');
 
         // Released locker can immediately be reused for another parcel

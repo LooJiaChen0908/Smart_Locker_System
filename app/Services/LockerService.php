@@ -89,15 +89,7 @@ class LockerService
                 ]);
             }
 
-            $assignment = $this->assignForLockedParcel($lockedParcel, $locker->id, $actor, true);
-
-            if (! $assignment) {
-                throw ValidationException::withMessages([
-                    'locker_id' => 'The selected locker could not be assigned.',
-                ]);
-            }
-
-            return $assignment;
+            return $this->assignForLockedParcel($lockedParcel, $locker->id, $actor, true);
         }, 3);
     }
 
@@ -109,7 +101,7 @@ class LockerService
         ?int $lockerId = null,
         ?User $actor = null,
         bool $rejectIfAlreadyAssigned = false
-    ): ?LockerAssignment {
+    ): LockerAssignment {
         if (DB::transactionLevel() === 0) {
             throw new LogicException('Locker assignment requires an open transaction with a locked parcel.');
         }
@@ -144,10 +136,6 @@ class LockerService
                 ]);
             }
         } else {
-            if (! Locker::query()->exists()) {
-                return null;
-            }
-
             $lockedLocker = Locker::query()
                 ->where('status', Locker::AVAILABLE)
                 ->orderBy('id')
