@@ -18,6 +18,7 @@ Route::controller(OtpController::class)->prefix('verify')->group(function () {
     Route::get('/', 'show')->name('otp.show');
     Route::post('/', 'verify')->middleware([CheckSecurityBlock::class.':pickup', 'throttle:otp.verify'])->name('otp.verify');
     Route::post('/resend', 'resend')->middleware('throttle:otp.resend')->name('otp.resend');
+    Route::post('/dismiss', 'dismiss')->name('otp.dismiss');
     Route::get('/success', 'success')->name('otp.success');
 });
 
@@ -46,6 +47,9 @@ Route::prefix('admin')->middleware(['auth', 'role:admin'])->group(function () {
 
     Route::post('parcels/{parcel}/ready', [ParcelController::class, 'ready'])
         ->name('parcels.ready');
+
+    Route::post('parcels/{parcel}/retry', [ParcelController::class, 'retry'])
+        ->middleware('throttle:10,1')->name('parcels.retry');
 
     Route::post('parcels/{parcel}/cancel', [ParcelController::class, 'cancel'])
         ->name('parcels.cancel');

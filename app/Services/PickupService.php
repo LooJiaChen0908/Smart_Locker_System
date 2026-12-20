@@ -17,7 +17,7 @@ class PickupService
     ) {}
 
     /**
-     * Atomically verifies OTP, marks the parcel collected, and releases any assigned locker.
+     * Atomically verifies OTP, marks the parcel collected, and releases the assigned locker.
      * Commits on failed verification so OTP attempt counters persist.
      *
      * @return array{tracking_number: string, locker_code: ?string, locker_location: ?string, collected_at: string}|null
@@ -52,6 +52,13 @@ class PickupService
                 return null;
             }
 
+            if (! $parcel->activeLockerAssignment()->exists()) {
+                $failedParcelId = $parcel->id;
+                $failureReason = 'missing_assignment';
+
+                return null;
+            }
+
             if (! $this->otps->consumeForLockedParcel($parcel, $code)) {
                 $failedParcelId = $parcel->id;
                 $failureReason = 'invalid_or_expired_otp';
@@ -60,7 +67,7 @@ class PickupService
             }
 
             $assignment = $this->lockers->releaseForLockedParcel($parcel, LockerAssignment::REASON_COLLECTED);
-            $locker = $assignment?->locker;
+            $locker = $assignment?->locker ?? throw new \LogicException('Locker release failed.');
 
             $collectedAt = now();
             $parcel->status = Parcel::COLLECTED;
@@ -73,8 +80,8 @@ class PickupService
 
             return [
                 'tracking_number' => $parcel->tracking_number,
-                'locker_code' => $locker?->code,
-                'locker_location' => $locker?->location,
+                'locker_code' => $locker->code,
+                'locker_location' => $locker->location,
                 'collected_at' => $collectedAt->toIso8601String(),
             ];
         }, 3);

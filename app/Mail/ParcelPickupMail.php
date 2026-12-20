@@ -15,6 +15,7 @@ class ParcelPickupMail extends Mailable
         private string $reference,
         #[SensitiveParameter] private ?string $code,
         private ?string $expiresAt,
+        private ?string $location,
     ) {}
 
     public function envelope(): Envelope
@@ -30,6 +31,7 @@ class ParcelPickupMail extends Mailable
             'reference' => $this->reference,
             'code' => $this->code,
             'expiresAt' => $this->expiresAt,
+            'location' => $this->location,
             'verificationUrl' => route('otp.show'),
         ]);
     }

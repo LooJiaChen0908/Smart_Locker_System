@@ -29,6 +29,7 @@ class AuthController extends Controller
         }
 
         $user = Auth::user();
+        $request->session()->forget('pickup_receipt');
         $request->session()->regenerate();
 
         if ($user->role === 'customer') {

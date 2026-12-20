@@ -43,6 +43,12 @@ class ParcelService
                 $locked = Parcel::query()->lockForUpdate()->findOrFail($parcel->id);
                 abort_unless($locked->isEditable(), 409, 'This parcel can no longer be edited.');
 
+                if ($locked->status === Parcel::READY && $locked->tracking_number !== $data['tracking_number']) {
+                    throw ValidationException::withMessages([
+                        'tracking_number' => 'Tracking numbers are locked after pickup instructions are issued.',
+                    ]);
+                }
+
                 $emailChanged = strcasecmp(trim($locked->recipient_email), $data['recipient_email']) !== 0;
 
                 if ($emailChanged) {

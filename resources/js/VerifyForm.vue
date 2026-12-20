@@ -2,12 +2,13 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 
 const props = defineProps({
+    initialReference: { type: String, default: '' },
     base: { type: String, required: true },
     csrf: { type: String, required: true },
     resendSeconds: { type: Number, required: true },
 });
 
-const reference = ref('');
+const reference = ref(props.initialReference);
 const otp = ref('');
 const busy = ref('');
 const error = ref('');

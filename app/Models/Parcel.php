@@ -41,6 +41,23 @@ class Parcel extends Model
         return $this->hasMany(ParcelOtp::class);
     }
 
+    public function needsDeliveryRetry(): bool
+    {
+        if ($this->status !== self::READY) {
+            return false;
+        }
+
+        // A replacement contains all pickup instructions and supersedes both initial messages.
+        $messages = $this->notificationLogs()->where('recipient_email', $this->recipient_email)
+            ->latest('id')->limit(2)->get(['type', 'status']);
+        $latest = $messages->first();
+
+        return $latest?->status === NotificationLog::FAILED
+            || ($latest?->type === NotificationLog::INITIAL
+                && $messages->last()->type === NotificationLog::READY
+                && $messages->last()->status === NotificationLog::FAILED);
+    }
+
     public function notificationLogs(): HasMany
     {
         return $this->hasMany(NotificationLog::class);
@@ -49,6 +66,11 @@ class Parcel extends Model
     public function lockerAssignments(): HasMany
     {
         return $this->hasMany(LockerAssignment::class);
+    }
+
+    public function lastReleasedAssignment(): HasOne
+    {
+        return $this->hasOne(LockerAssignment::class)->whereNotNull('released_at')->latest('id');
     }
 
     public function activeLockerAssignment(): HasOne
